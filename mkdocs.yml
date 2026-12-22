@@ -1,5 +1,5 @@
 site_name: RNA Zoo
-site_description: A Nextflow pipeline model zoo for RNA deep learning
+site_description: Run published RNA deep learning models from one command line, each from its own container image
 site_url: https://ericmalekos.github.io/RNA-Zoo
 repo_url: https://github.com/ericmalekos/RNA-Zoo
 repo_name: ericmalekos/RNA-Zoo
@@ -26,10 +26,14 @@ theme:
     - navigation.sections
     - navigation.expand
     - navigation.top
+    - navigation.footer
     - content.code.copy
     - search.highlight
   icon:
     repo: fontawesome/brands/github
+
+extra_css:
+  - stylesheets/extra.css
 
 markdown_extensions:
   - admonition
@@ -48,13 +52,17 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Getting Started:
+  - Getting started:
     - Installation: getting-started/installation.md
-    - Quick Start: getting-started/quickstart.md
-    - Direct Docker usage: direct-docker.md
-  - Fine Tuning: finetuning.md
+    - Quick start: getting-started/quickstart.md
+    - Run on a cluster: getting-started/cluster.md
+    - Run without Nextflow: direct-docker.md
+  - Guides:
+    - Using embeddings: embeddings.md
+    - Fine-tuning: finetuning.md
+    - Troubleshooting: troubleshooting.md
   - Models:
-    - Overview: models/overview.md
+    - Model overview: models/overview.md
     - Translation:
       - RiboNN: models/RiboNN.md
       - Riboformer: models/Riboformer.md
@@ -62,7 +70,7 @@ nav:
       - TranslationAI: models/TranslationAI.md
       - Saluki: models/Saluki.md
       - CodonTransformer: models/CodonTransformer.md
-    - RNA Foundation Models:
+    - RNA foundation models:
       - RNA-FM: models/RNAFM.md
       - RiNALMo: models/RiNALMo.md
       - ERNIE-RNA: models/ERNIERNA.md
@@ -72,15 +80,15 @@ nav:
       - PlantRNA-FM: models/PlantRNAFM.md
       - CaLM: models/CaLM.md
       - mRNABERT: models/mRNABERT.md
-    - RNA Structure:
+    - RNA structure:
       - RhoFold+: models/RhoFold.md
       - SPOT-RNA: models/SPOTRNA.md
       - DRfold2: models/DRfold2.md
-    - RNA Modification:
+    - RNA modification:
       - MultiRM: models/MultiRM.md
     - Splicing:
       - Pangolin: models/Pangolin.md
       - SpliceAI: models/SpliceAI.md
       - SpliceBERT: models/SpliceBERT.md
-    - mRNA Design:
+    - mRNA design:
       - UTR-LM: models/UTRLM.md

@@ -1,8 +1,10 @@
-# Run containers directly (no Nextflow)
+# Run without Nextflow
 
-Each image holds a model, its weights and a command-line entry point, so a single `docker run`
-is enough for a quick test or a bug report. For larger runs, Nextflow adds parallel tasks,
-resuming and file staging; see the [Quick Start](getting-started/quickstart.md).
+Each image holds one model, its weights and a script that reads the input, runs the model and
+writes the outputs. The script is named after the model, for example `rnafm_predict.py`. A
+single `docker run` is therefore enough for a quick test or a bug report, and it needs neither
+Nextflow nor a clone of the repository. For larger runs, Nextflow adds parallel tasks, resuming
+and file staging (see the [Quick start](getting-started/quickstart.md)).
 
 ## Common recipe
 
@@ -22,49 +24,88 @@ or `--gpus all`; both need the NVIDIA Container Toolkit.
 
 ## Things to know
 
-- **User.** `-u $(id -u):$(id -g)` makes the output files yours instead of root's. It needs
-  `-e HOME=/tmp -e USER=$(whoami)` too: PyTorch can fail at import when your user ID has no entry
-  in the container's `/etc/passwd`.
-- **Threads.** The pipeline caps each task's threads at `--task_cpus` with environment variables
-  such as `OMP_NUM_THREADS` (the full list is in `nextflow.config`). A bare `docker run` sets
-  none, so PyTorch, TensorFlow and BLAS may start a thread per core; add, for example,
-  `-e OMP_NUM_THREADS=4` on a shared machine.
-- **Log output.** If the log appears only at the end when piped or redirected, add
-  `-e PYTHONUNBUFFERED=1`.
-- **Singularity.** Singularity mounts your home folder in the container, so add
-  `--env PYTHONNOUSERSITE=1` to `singularity exec`; otherwise Python can load packages from
-  `~/.local` in place of the image's (RiNALMo then stops with `No module named 'six'`).
-  Riboformer also needs `--pwd /opt/Riboformer/Riboformer`, as `singularity exec` does not use
-  the image's working directory.
+- **The options of the recipe.** `-u $(id -u):$(id -g)` makes the output files yours instead of
+  root's. It needs `-e HOME=/tmp -e USER=$(whoami)` too, because PyTorch can fail at import when
+  your user ID has no entry in the container's `/etc/passwd`. If the log appears only at the end
+  when the output is piped or redirected, add `-e PYTHONUNBUFFERED=1`.
+  [Troubleshooting](troubleshooting.md#running-an-image-directly) lists these by what you see.
+- **The model uses every core of the machine.** The pipeline caps each task's threads at
+  `--task_cpus` with environment variables such as `OMP_NUM_THREADS` (the full list is in
+  `nextflow.config`). A bare `docker run` sets none, so PyTorch, TensorFlow and BLAS may start a
+  thread per core. On a shared machine add, for example, `-e OMP_NUM_THREADS=4`.
+- **The TensorFlow models take the whole GPU.** Started this way, the GPU images of Riboformer,
+  Saluki and SpliceAI reserved about 23 GB of a 24 GB card, whatever the input. The pipeline
+  sets `TF_FORCE_GPU_ALLOW_GROWTH=true`, under which they held 0.3 to 1.6 GB. Add
+  `-e TF_FORCE_GPU_ALLOW_GROWTH=true` when the card is shared.
+
+## With Singularity or Apptainer
+
+The same scripts run with `singularity exec`. Pull the image to a file once, then bind the
+input and the output folder where the recipe mounts them:
+
+```bash
+singularity pull rnafm-cpu.sif docker://ghcr.io/ericmalekos/rnazoo-rnafm-cpu:latest
+mkdir -p /path/to/output
+singularity exec --env PYTHONNOUSERSITE=1 \
+    -B /path/to/input.fa:/data/input.fa \
+    -B /path/to/output:/out \
+    rnafm-cpu.sif \
+    rnafm_predict.py -i /data/input.fa -o /out
+```
+
+For a GPU, pull the image without `-cpu` in its name and add `--nv`. The `-u`, `HOME` and `USER`
+options of the Docker recipe are not needed, because Singularity runs the container as you.
+Where it differs from Docker:
+
+- **A Python package is missing, or the wrong version loads.** Singularity mounts your home
+  folder in the container, so Python can load packages from `~/.local` in place of the image's.
+  RiNALMo then stops with `No module named 'six'`. `--env PYTHONNOUSERSITE=1`, as in the
+  command above, prevents it.
+- **Riboformer stops with `can't open file '//data_processing.py'`.** `singularity exec` does
+  not use the image's working directory, so Riboformer also needs
+  `--pwd /opt/Riboformer/Riboformer`. For RiboTIE, write `--pwd /work` where the Docker
+  command has `-w /work`.
 
 ## Per-model commands
 
 These commands use the mounts of the common recipe. Image names leave out the prefix
-`ghcr.io/ericmalekos/rnazoo-` and the tag `:latest`. The foundation models also take
-`--per-token`.
+`ghcr.io/ericmalekos/rnazoo-` and the tag `:latest`.
+
+For 13 models the command is the recipe with another name. The CPU image is `<name>-cpu`, the
+GPU image is `<name>`, and the command is:
+
+```
+<name>_predict.py -i /data/input.fa -o /out
+```
+
+| Model | `<name>` | Images |
+|-------|----------|--------|
+| [RNA-FM](models/RNAFM.md) | `rnafm` | CPU and GPU |
+| [RiNALMo](models/RiNALMo.md) | `rinalmo` | CPU and GPU |
+| [ERNIE-RNA](models/ERNIERNA.md) | `ernierna` | One image, `ernierna`, for both |
+| [Orthrus](models/Orthrus.md) | `orthrus` | GPU only |
+| [HydraRNA](models/HydraRNA.md) | `hydrarna` | GPU only |
+| [RNAErnie](models/RNAErnie.md) | `rnaernie` | CPU and GPU |
+| [PlantRNA-FM](models/PlantRNAFM.md) | `plantrnafm` | CPU and GPU |
+| [CaLM](models/CaLM.md) | `calm` | CPU and GPU |
+| [mRNABERT](models/mRNABERT.md) | `mrnabert` | CPU and GPU |
+| [SpliceBERT](models/SpliceBERT.md) | `splicebert` | CPU and GPU |
+| [RhoFold+](models/RhoFold.md) | `rhofold` | CPU and GPU |
+| [DRfold2](models/DRfold2.md) | `drfold2` | GPU only |
+| [MultiRM](models/MultiRM.md) | `multirm` | CPU and GPU |
+
+The foundation models, which are the first ten rows, also take `--per-token`. Orthrus, HydraRNA
+and DRfold2 have no CPU image. Run them with the GPU options.
+
+Five models have a command of their own:
 
 | Model | CPU image | GPU image | Command |
 |-------|-----------|-----------|---------|
-| [RNA-FM](models/RNAFM.md) | `rnafm-cpu` | `rnafm` | `rnafm_predict.py -i /data/input.fa -o /out` |
-| [RiNALMo](models/RiNALMo.md) | `rinalmo-cpu` | `rinalmo` | `rinalmo_predict.py -i /data/input.fa -o /out` |
-| [ERNIE-RNA](models/ERNIERNA.md) | `ernierna` | `ernierna` | `ernierna_predict.py -i /data/input.fa -o /out` |
-| [Orthrus](models/Orthrus.md) | none | `orthrus` | `orthrus_predict.py -i /data/input.fa -o /out` |
-| [HydraRNA](models/HydraRNA.md) | none | `hydrarna` | `hydrarna_predict.py -i /data/input.fa -o /out` |
-| [RNAErnie](models/RNAErnie.md) | `rnaernie-cpu` | `rnaernie` | `rnaernie_predict.py -i /data/input.fa -o /out` |
-| [PlantRNA-FM](models/PlantRNAFM.md) | `plantrnafm-cpu` | `plantrnafm` | `plantrnafm_predict.py -i /data/input.fa -o /out` |
-| [CaLM](models/CaLM.md) | `calm-cpu` | `calm` | `calm_predict.py -i /data/input.fa -o /out` |
-| [mRNABERT](models/mRNABERT.md) | `mrnabert-cpu` | `mrnabert` | `mrnabert_predict.py -i /data/input.fa -o /out` |
-| [SpliceBERT](models/SpliceBERT.md) | `splicebert-cpu` | `splicebert` | `splicebert_predict.py -i /data/input.fa -o /out` |
-| [RhoFold+](models/RhoFold.md) | `rhofold-cpu` | `rhofold` | `rhofold_predict.py -i /data/input.fa -o /out` |
-| [SPOT-RNA](models/SPOTRNA.md) | `spotrna-cpu` | `spotrna` | `spotrna_predict.py -i /data/input.fa -o /out --cpu 4`; on the GPU image, `--gpu 0` instead of `--cpu 4` |
-| [DRfold2](models/DRfold2.md) | none | `drfold2` | `drfold2_predict.py -i /data/input.fa -o /out` |
-| [MultiRM](models/MultiRM.md) | `multirm-cpu` | `multirm` | `multirm_predict.py -i /data/input.fa -o /out` |
+| [SPOT-RNA](models/SPOTRNA.md) | `spotrna-cpu` | `spotrna` | `spotrna_predict.py -i /data/input.fa -o /out --cpu 4`. On the GPU image, `--gpu 0` instead of `--cpu 4` |
 | [UTR-LM](models/UTRLM.md) | `utrlm-cpu` | `utrlm` | `utrlm_predict.py -i /data/input.fa -o /out --task mrl --model-dir /opt/utrlm/Model` |
 | [CodonTransformer](models/CodonTransformer.md) | `codontransformer-cpu` | `codontransformer` | `codon_transformer_predict.py -i /data/input.fa -o /out/optimized_codons.fa --organism "Homo sapiens"` |
-| [Saluki](models/Saluki.md) | `saluki-cpu` | `saluki` | `saluki_predict.py -i /data/input.fa -o /out`; to set the splice track, mount an exon-length TSV and add `--exons /data/exons.tsv` |
-| [TranslationAI](models/TranslationAI.md) | `translationai-cpu` | `translationai`, which runs on the CPU too (the tool hides the GPU) | `bash -c "cp /data/input.fa /tmp/input.fa && translationai -I /tmp/input.fa -t 0.5,0.5 && cp /tmp/input_pred*.txt /out/"` |
-
-Orthrus, HydraRNA and DRfold2 have no CPU image; run them with the GPU options.
+| [Saluki](models/Saluki.md) | `saluki-cpu` | `saluki` | `saluki_predict.py -i /data/input.fa -o /out`. To set the splice bits, mount an exon-length TSV and add `--exons /data/exons.tsv` |
+| [TranslationAI](models/TranslationAI.md) | `translationai-cpu` | Use `translationai-cpu`. The registry also has `translationai`, which no profile uses and which runs on the CPU too (the tool hides the GPU) | `bash -c "cp /data/input.fa /tmp/input.fa && translationai -I /tmp/input.fa -t 0.5,0.5 && cp /tmp/input_pred*.txt /out/"` |
 
 ### Models with other inputs
 
@@ -116,7 +157,7 @@ docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e USER=$(whoami) \
 
 ## Help and debugging
 
-Each RNA Zoo wrapper lists its options with `--help`:
+Each script inside an image lists its options with `--help`:
 
 ```bash
 docker run --rm ghcr.io/ericmalekos/rnazoo-rnafm-cpu:latest rnafm_predict.py --help
@@ -129,5 +170,5 @@ docker run --rm -it -u $(id -u):$(id -g) -e HOME=/tmp -e USER=$(whoami) \
     ghcr.io/ericmalekos/rnazoo-rnafm-cpu:latest bash
 ```
 
-The wrappers are in `/opt/bin` (ERNIE-RNA's in `/opt/ernie-rna`). Most upstream code is under
-`/opt`; RiboNN's is under `/app`.
+The scripts are in `/opt/bin` (ERNIE-RNA's in `/opt/ernie-rna`). Most of the authors' code is
+under `/opt`, and RiboNN's is under `/app`.

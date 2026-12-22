@@ -1,0 +1,5 @@
+/* Keep a parameter or file name whole in the first column of a table,
+   so that it does not break in the middle of the name. */
+.md-typeset table:not([class]) td:first-child code {
+  white-space: nowrap;
+}

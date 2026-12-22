@@ -1,86 +1,209 @@
-# Model Overview
+# Model overview
 
-RNA Zoo runs 23 models in six tracks: 13 task-specific models and 10 foundation models. Each
-model runs in its own container image, with its weights inside.
+RNA Zoo runs 23 models in six tracks. Thirteen are task-specific models, each built for one kind
+of question, such as the half-life of an mRNA or the 3D structure of an RNA. Ten are foundation
+models, which turn a sequence into an [embedding](../embeddings.md) that you use in your own
+analyses. Each model runs in its own container image, with its weights inside.
+
+## Choosing a model
+
+Start from the data you have.
+
+| You have | You want | Model | Check first |
+|----------|----------|-------|-------------|
+| RNA sequences | The secondary structure, pseudoknots included | [SPOT-RNA](SPOTRNA.md) | Memory. There is no length limit, and the authors' README asks for about 16 GB of RAM for sequences under 500 nt |
+| RNA sequences | A 3D structure | [RhoFold+](RhoFold.md) or [DRfold2](DRfold2.md) | Length and device. RhoFold+ takes up to 1,022 nt and runs on a CPU or a GPU. DRfold2 has no length limit and needs a GPU |
+| RNA sequences of at least 51 nt | Sites of 12 RNA modification types | [MultiRM](MultiRM.md) | The first and last 25 nt of each sequence are not scored |
+| mRNAs, each split into 5' UTR, CDS and 3' UTR | Translation efficiency in 78 human cell types | [RiboNN](RiboNN.md) | The input is a table with one column per region, not a FASTA file |
+| mRNAs with the CDS marked, and exon lengths if you have them | A half-life score | [Saluki](Saluki.md) | The FASTA marks the regions by case: UTRs in lowercase, CDS in uppercase |
+| mRNAs | Translation start and stop sites, and ORFs | [TranslationAI](TranslationAI.md) | The FASTA headers must follow a fixed layout |
+| 5' UTRs | Mean ribosome loading, translation efficiency or expression level | [UTR-LM](UTRLM.md) | Only the last 50 or 100 nt of each UTR are scored |
+| Protein sequences | A coding sequence with codons chosen for a host organism | [CodonTransformer](CodonTransformer.md) | The organism must be spelled as in the model's list of 164 |
+| Variants, with the reference genome | The effect of each variant on splicing | [SpliceAI](SpliceAI.md) or [Pangolin](Pangolin.md) | The gene annotation. SpliceAI bundles two for the human genome. Pangolin needs a database that you build once from a GTF |
+| Ribosome profiling reads, mapped to the transcriptome | The ORFs that are translated | [RiboTIE](RiboTIE.md) | RiboTIE fine-tunes on every sample before it predicts |
+| Ribosome profiling coverage of a reference and a target sample as WIG files, with the genome and its annotation | Ribosome density per codon in a target condition, predicted from a reference sample | [Riboformer](Riboformer.md) | Each of the five pretrained models predicts one organism and condition |
+| Sequences, with or without labels of your own | An embedding of each sequence, or a predictor for your labels | One of the ten foundation models | [Which foundation model](#which-foundation-model) |
+
+Where a row names two models, or two rows could answer your question, [By track](#by-track) says
+how the models differ. Whichever row you take:
+
+- **Device.** Orthrus, HydraRNA and DRfold2 need an NVIDIA GPU, and RNA Zoo skips them with a
+  warning under `-profile cpu`. TranslationAI runs on the CPU only. Every other model runs on
+  either.
+- **License.** Each model keeps its own terms for its code, weights and container image. Some
+  forbid commercial use, and for some the weights carry no license statement, which leaves
+  their use unclear. Read the model's row under [Licenses](#licenses) before you build on it.
+- **Accuracy.** These pages do not rank the models by accuracy. Where two models fit, the
+  comparison here is of what each was trained on, what it reads, what it returns and what it
+  needs to run.
+
+### Which foundation model
+
+A foundation model returns an [embedding](../embeddings.md) of each sequence and no prediction.
+For nine of the ten, RNA Zoo can also train a [head](../finetuning.md) on the embeddings and
+your own labels. SpliceBERT returns embeddings only.
+
+The ten models differ in what kind of sequence they were trained on, how much of a sequence they
+read, and whether they need a GPU. Start from the kind of sequence you have.
+
+| Your sequences | Models trained on that kind | How much of each sequence is read |
+|----------------|-----------------------------|-----------------------------------|
+| Non-coding RNA | [RNA-FM](RNAFM.md), [ERNIE-RNA](ERNIERNA.md), [RNAErnie](RNAErnie.md), [RiNALMo](RiNALMo.md), [HydraRNA](HydraRNA.md) | RNA-FM and ERNIE-RNA: the first 1,022 nt. RNAErnie: the first 2,046 nt. RiNALMo: all of it. HydraRNA: all of it, on a GPU only |
+| Whole mature mRNAs | [Orthrus](Orthrus.md), [HydraRNA](HydraRNA.md), [mRNABERT](mRNABERT.md) | Orthrus and HydraRNA: all of it, on a GPU only. mRNABERT: the first 1,022 tokens, where a token is one UTR nucleotide or one CDS codon |
+| Coding sequences alone, in frame | [CaLM](CaLM.md) | The first 1,024 codons |
+| Pre-mRNA with its introns, from vertebrates | [SpliceBERT](SpliceBERT.md) | The first 1,024 nt |
+| Plant transcripts | [PlantRNA-FM](PlantRNAFM.md) | The first 1,024 nt |
+
+A model with a limit reads the start of a longer sequence and drops the rest, with a warning. If
+your sequences are longer than the limit, their 3' ends are never read. RiNALMo, Orthrus and
+HydraRNA read a sequence of any length, each at a cost:
+
+- **RiNALMo** needs memory that grows with the square of the sequence length.
+- **Orthrus** needs a GPU.
+- **HydraRNA** needs a GPU. It reads a sequence over 10,240 nt in chunks of 10,240 nt and
+  averages the chunks.
+
+If more than one model fits your sequences, run each and compare them on your own labels.
+[Fine-tuning](../finetuning.md) trains a head on saved embeddings, so each model has to embed
+your sequences only once.
 
 ## All models at a glance
 
-| Model | Track | Task | Input | Output | Device |
-|-------|-------|------|-------|--------|--------|
-| [RiboNN](RiboNN.md) | Translation | Translation efficiency in 78 human cell types | TSV of 5' UTR, CDS and 3' UTR sequences | TSV of TE per cell type | CPU or GPU |
-| [Riboformer](Riboformer.md) | Translation | Codon-level ribosome density in a target condition | Directory of WIG, FASTA and GFF3 files | Density per codon window | CPU or GPU |
-| [RiboTIE](RiboTIE.md) | Translation | Translated ORFs from ribosome profiling | Directory of FASTA, GTF and BAM files, plus a YAML config | ORFs as CSV and GTF per sample | CPU or GPU |
-| [TranslationAI](TranslationAI.md) | Translation | Translation start and stop sites, and ORFs | FASTA of mRNAs, headers in upstream's layout | Text files of sites and ORFs | CPU |
-| [Saluki](Saluki.md) | Translation | mRNA half-life score | FASTA (UTRs lowercase, CDS uppercase), optional exon lengths | TSV and NumPy array | CPU or GPU |
-| [CodonTransformer](CodonTransformer.md) | Translation | Codon optimization for 164 organisms | FASTA of proteins | FASTA of DNA coding sequences | CPU or GPU |
-| [RNA-FM](RNAFM.md) | Foundation | RNA embeddings, 640-d | FASTA | NumPy (N x 640) | CPU or GPU |
-| [RiNALMo](RiNALMo.md) | Foundation | RNA embeddings, 1280-d | FASTA | NumPy (N x 1280) | CPU or GPU |
-| [ERNIE-RNA](ERNIERNA.md) | Foundation | Structure-aware RNA embeddings, 768-d | FASTA | NumPy (N x 768) | CPU or GPU |
-| [Orthrus](Orthrus.md) | Foundation | Mature mRNA embeddings, 512-d (256-d for two of the seven checkpoints) | FASTA of mature mRNAs | NumPy (N x D) | GPU only |
-| [HydraRNA](HydraRNA.md) | Foundation | Full-length RNA embeddings, 1024-d | FASTA | NumPy (N x 1024) | GPU only |
-| [RNAErnie](RNAErnie.md) | Foundation | RNA embeddings, 768-d | FASTA | NumPy (N x 768) | CPU or GPU |
-| [PlantRNA-FM](PlantRNAFM.md) | Foundation | Plant RNA embeddings, 480-d | FASTA | NumPy (N x 480) | CPU or GPU |
-| [CaLM](CaLM.md) | Foundation | Codon-level embeddings of coding sequences, 768-d | FASTA of in-frame coding sequences | NumPy (N x 768) | CPU or GPU |
-| [mRNABERT](mRNABERT.md) | Foundation | mRNA embeddings, 768-d | FASTA of mRNAs | NumPy (N x 768) | CPU or GPU |
-| [RhoFold+](RhoFold.md) | Structure | 3D structure from a single sequence | FASTA | PDB, CT and NPZ per sequence | CPU or GPU |
-| [SPOT-RNA](SPOTRNA.md) | Structure | Secondary structure with pseudoknots | FASTA | Dot-bracket, bpseq, CT and pair probabilities | CPU or GPU |
-| [DRfold2](DRfold2.md) | Structure | 3D structure from a single sequence | FASTA | PDB per sequence | GPU only |
-| [Pangolin](Pangolin.md) | Splicing | Variant effects on splice-site strength, from models of four tissues | VCF or CSV, reference FASTA, gffutils database | VCF or CSV with scores | CPU or GPU |
-| [SpliceAI](SpliceAI.md) | Splicing | Variant effects on splicing | VCF, reference FASTA, gene annotation | VCF with four delta scores | CPU or GPU |
-| [SpliceBERT](SpliceBERT.md) | Splicing | Primary RNA (pre-mRNA) embeddings, 512-d | FASTA | NumPy (N x 512) | CPU or GPU |
-| [MultiRM](MultiRM.md) | Modification | Sites of 12 RNA modification types | FASTA (at least 51 nt) | TSV of probabilities and p-values | CPU or GPU |
-| [UTR-LM](UTRLM.md) | mRNA Design | Mean ribosome loading, translation efficiency or expression level | FASTA of 5' UTRs | TSV | CPU or GPU |
+The second column says what each model returns and, in parentheses, in what form.
+
+| Model | Returns | Input | Device |
+|-------|---------|-------|--------|
+| **Translation** | | | |
+| [RiboNN](RiboNN.md) | Translation efficiency in 78 human cell types (TSV, one column per cell type) | TSV of 5' UTR, CDS and 3' UTR sequences | CPU or GPU |
+| [Riboformer](Riboformer.md) | Codon-level ribosome density in a target condition (one value per codon window) | Directory of WIG, FASTA and GFF3 files | CPU or GPU |
+| [RiboTIE](RiboTIE.md) | Translated ORFs from ribosome profiling (CSV and GTF per sample) | Directory of FASTA, GTF and BAM files, plus a YAML config | CPU or GPU |
+| [TranslationAI](TranslationAI.md) | Translation start and stop sites, and ORFs (text files) | FASTA of mRNAs, headers in TranslationAI's own layout | CPU |
+| [Saluki](Saluki.md) | mRNA half-life score (TSV and NumPy array) | FASTA (UTRs lowercase, CDS uppercase), optional exon lengths | CPU or GPU |
+| [CodonTransformer](CodonTransformer.md) | Codon optimization for 164 organisms (FASTA of DNA coding sequences) | FASTA of proteins | CPU or GPU |
+| **RNA foundation models** | | | |
+| [RNA-FM](RNAFM.md) | RNA embeddings, 640-d (NumPy, N x 640) | FASTA | CPU or GPU |
+| [RiNALMo](RiNALMo.md) | RNA embeddings, 1280-d (NumPy, N x 1280) | FASTA | CPU or GPU |
+| [ERNIE-RNA](ERNIERNA.md) | Structure-aware RNA embeddings, 768-d (NumPy, N x 768) | FASTA | CPU or GPU |
+| [Orthrus](Orthrus.md) | Mature mRNA embeddings, 512-d, or 256-d for two of the seven checkpoints (NumPy, N x D) | FASTA of mature mRNAs | GPU only |
+| [HydraRNA](HydraRNA.md) | Full-length RNA embeddings, 1024-d (NumPy, N x 1024) | FASTA | GPU only |
+| [RNAErnie](RNAErnie.md) | RNA embeddings, 768-d (NumPy, N x 768) | FASTA | CPU or GPU |
+| [PlantRNA-FM](PlantRNAFM.md) | Plant RNA embeddings, 480-d (NumPy, N x 480) | FASTA | CPU or GPU |
+| [CaLM](CaLM.md) | Codon-level embeddings of coding sequences, 768-d (NumPy, N x 768) | FASTA of in-frame coding sequences | CPU or GPU |
+| [mRNABERT](mRNABERT.md) | mRNA embeddings, 768-d (NumPy, N x 768) | FASTA of mRNAs | CPU or GPU |
+| **RNA structure** | | | |
+| [RhoFold+](RhoFold.md) | 3D structure from a single sequence (PDB, CT and NPZ per sequence) | FASTA | CPU or GPU |
+| [SPOT-RNA](SPOTRNA.md) | Secondary structure with pseudoknots (dot-bracket, bpseq, CT and pair probabilities) | FASTA | CPU or GPU |
+| [DRfold2](DRfold2.md) | 3D structure from a single sequence (PDB per sequence) | FASTA | GPU only |
+| **RNA modification** | | | |
+| [MultiRM](MultiRM.md) | Sites of 12 RNA modification types (TSV of probabilities and p-values) | FASTA (at least 51 nt) | CPU or GPU |
+| **Splicing** | | | |
+| [Pangolin](Pangolin.md) | Variant effects on splice-site strength, from models of four tissues (VCF or CSV with scores) | VCF or CSV, reference FASTA, gffutils database | CPU or GPU |
+| [SpliceAI](SpliceAI.md) | Variant effects on splicing (VCF with four delta scores) | VCF, reference FASTA, gene annotation | CPU or GPU |
+| [SpliceBERT](SpliceBERT.md) | Primary RNA (pre-mRNA) embeddings, 512-d (NumPy, N x 512) | FASTA | CPU or GPU |
+| **mRNA design** | | | |
+| [UTR-LM](UTRLM.md) | Mean ribosome loading, translation efficiency or expression level (TSV) | FASTA of 5' UTRs | CPU or GPU |
 
 ## By track
 
 ### Translation
 
-RiboNN, TranslationAI, Saluki and CodonTransformer need only sequences. Riboformer and RiboTIE
-also need ribosome profiling data: Riboformer predicts the density in a target condition from a
-reference dataset, and RiboTIE fine-tunes on each sample's reads before it calls ORFs.
+[RiboNN](RiboNN.md), [Saluki](Saluki.md), [TranslationAI](TranslationAI.md) and
+[CodonTransformer](CodonTransformer.md) read sequences alone. [RiboTIE](RiboTIE.md) and
+[Riboformer](Riboformer.md) read ribosome profiling data: RiboTIE the mapped reads of a sample,
+Riboformer the coverage of a reference and a target sample.
+
+RiboNN is one of two models that predict translation efficiency. The other is
+[UTR-LM](UTRLM.md), in the mRNA design track, and the two read different things. RiboNN reads
+the whole mRNA, up to 12,288 nt with a 5' UTR of at most 1,381 nt. It drops a longer transcript
+from the output and does not cut it. UTR-LM reads the last 50 or 100 nt of the 5' UTR, by
+task, and nothing else, and its translation efficiency models were trained on HEK293T, PC3 or human muscle data.
+Take RiboNN when you have the full transcript, and UTR-LM when the 5' UTR is all you have or all
+you are changing.
 
 ### RNA foundation models
 
-The nine models of this track and SpliceBERT (splicing track) return embeddings: one vector per
-sequence in `sequence_embeddings.npy`, the names in `labels.txt`, and one vector per token with
-`--<model>_per_token`. They differ in size, pretraining data and input limit:
+The nine models of this track return embeddings, and so does SpliceBERT, which is filed under
+Splicing. [Using embeddings](../embeddings.md) describes the files, and
+[Which foundation model](#which-foundation-model) helps you choose among the ten. This table
+gives the size and training data of each:
 
-| Model | Parameters | Width | Pretraining data | Max input |
-|-------|-----------:|------:|------------------|-----------|
-| [RNA-FM](RNAFM.md) | 99.5M | 640 | 23M non-coding RNAs (RNAcentral) | 1,022 nt |
-| [RiNALMo](RiNALMo.md) | 650.9M | 1280 | 36M non-coding RNAs (RNAcentral and other databases) | No cap; memory-bound |
-| [ERNIE-RNA](ERNIERNA.md) | 86.3M | 768 | 20.4M non-coding RNAs (RNAcentral) | 1,022 nt |
-| [Orthrus](Orthrus.md) | 10.2M (default checkpoint) | 512 (256 for two checkpoints) | Splice isoforms of ten metazoans and orthologs from over 400 mammals, by contrastive learning | No cap |
-| [HydraRNA](HydraRNA.md) | 84.2M | 1024 | 28M non-coding RNAs and mRNAs | No cap; 10,240-nt chunks, averaged |
-| [RNAErnie](RNAErnie.md) | 86.6M | 768 | About 31M RNAcentral sequences (a later PyTorch model by the authors, not the paper's) | 2,046 nt |
-| [PlantRNA-FM](PlantRNAFM.md) | 33.8M | 480 | Transcripts of 1,124 plant species (about 25M sequences) | 1,024 nt |
-| [CaLM](CaLM.md) | 85.7M | 768 | 9M coding sequences (European Nucleotide Archive) | 1,024 codons |
-| [mRNABERT](mRNABERT.md) | 113.4M | 768 | About 18M mRNAs | 1,022 tokens (UTR nucleotides and CDS codons) |
-| [SpliceBERT](SpliceBERT.md) | 19.4M | 512 | Over 2M primary RNAs from 72 vertebrates | 1,024 nt |
-
-Inputs over the limit are truncated with a warning. The sequence embedding is the mean over
-positions, without the start and end tokens; `--ernierna_pooling cls` returns ERNIE-RNA's CLS
-token instead.
+| Model | Parameters | Width | Pretraining data |
+|-------|-----------:|------:|------------------|
+| [RNA-FM](RNAFM.md) | 99.5M | 640 | 23M non-coding RNAs (RNAcentral) |
+| [RiNALMo](RiNALMo.md) | 650.9M | 1280 | 36M non-coding RNAs (RNAcentral and other databases) |
+| [ERNIE-RNA](ERNIERNA.md) | 86.3M | 768 | 20.4M non-coding RNAs (RNAcentral) |
+| [Orthrus](Orthrus.md) | 10.2M (default checkpoint) | 512 (256 for two checkpoints) | Splice isoforms of ten metazoans and orthologs from over 400 mammals, by contrastive learning |
+| [HydraRNA](HydraRNA.md) | 84.2M | 1024 | 28M non-coding RNAs and mRNAs |
+| [RNAErnie](RNAErnie.md) | 86.6M | 768 | About 31M RNAcentral sequences (a later PyTorch model by the authors, not the paper's) |
+| [PlantRNA-FM](PlantRNAFM.md) | 33.8M | 480 | Transcripts of 1,124 plant species (about 25M sequences) |
+| [CaLM](CaLM.md) | 85.7M | 768 | 9M coding sequences (European Nucleotide Archive) |
+| [mRNABERT](mRNABERT.md) | 113.4M | 768 | About 18M mRNAs |
+| [SpliceBERT](SpliceBERT.md) | 19.4M | 512 | Over 2M primary RNAs from 72 vertebrates |
 
 ### RNA structure
 
-RhoFold+ and DRfold2 predict 3D structure from a single sequence. RhoFold+ takes up to 1,022 nt
-and runs on CPU or GPU; DRfold2 has no length cap but needs a GPU. SPOT-RNA predicts secondary
-structure, including pseudoknots and non-canonical pairs.
+SPOT-RNA predicts secondary structure, that is, which bases pair. Its structures include
+pseudoknots and non-canonical pairs. RhoFold+ and DRfold2 predict a 3D structure from a single
+sequence.
+
+For a 3D structure, length and hardware usually decide between the two:
+
+| | RhoFold+ | DRfold2 |
+|---|----------|---------|
+| Sequence length | Up to 1,022 nt | No length limit |
+| Device | CPU or GPU | GPU only |
+| Measured time | A 100-nt sequence took 68 s on 8 CPU cores and 7 s on one RTX A5500 | On one RTX A5500, a 50-nt sequence took about 7 minutes and a 200-nt sequence about 65 minutes |
+| Measured memory | 1.7 GB of RAM, or 1.7 GB of GPU memory, at 100 nt. 11.6 GB of RAM, or 13.4 GB of GPU memory, at 400 nt | 1.7 GB of GPU memory at 50 nt, 3.2 GB at 200 nt |
+| Per sequence you get | A PDB model, a secondary structure (CT) and a confidence value for every residue (pLDDT) | A PDB model. With clustering on, up to five |
+
+If you have no NVIDIA GPU, RhoFold+ is the 3D model you can run.
+
+For secondary structure, SPOT-RNA has no length limit and runs on a CPU or a GPU. Its authors'
+README asks for about 16 GB of RAM for sequences under 500 nt. RhoFold+ also writes a secondary
+structure with each 3D model, limited to Watson-Crick and GU pairs.
+
+### RNA modification
+
+[MultiRM](MultiRM.md) is the only model in this track.
 
 ### Splicing
 
-SpliceAI and Pangolin score variants against a reference genome and a gene annotation.
-SpliceBERT only returns embeddings.
+SpliceAI and Pangolin both predict what a genetic variant does to splicing. Each reads a variant
+by its position in a reference genome and scores it only inside the genes of an annotation.
+Neither takes a sequence on its own. They differ in these ways:
+
+| | SpliceAI | Pangolin |
+|---|----------|----------|
+| Variant file | VCF | VCF or CSV |
+| Variants scored | SNVs and simple indels, for every ALT allele | Substitutions of equal length and simple indels, for the first ALT allele of a VCF record |
+| Annotation | Bundled for GRCh37 and GRCh38, or your own table | A gffutils database that you build once from a GTF |
+| Trained on | Splice sites of human protein-coding genes | Splice-site usage in heart, liver, brain and testis of human, rhesus macaque, mouse and rat |
+| Reports | Four delta scores per allele and gene: acceptor gain, acceptor loss, donor gain and donor loss, each with its position | Per gene, the largest increase and the largest decrease in splice score near the variant, each with its position. Scores are not reported per tissue |
+
+The two also come under different licenses, given in their rows under [Licenses](#licenses).
+
+SpliceBERT is a different kind of model. It does not score variants. It is a foundation model
+trained on pre-mRNA, and it returns embeddings (see
+[Which foundation model](#which-foundation-model)).
+
+### mRNA design
+
+[UTR-LM](UTRLM.md) is the only model in this track. Two models of the Translation track also
+serve mRNA design: [CodonTransformer](CodonTransformer.md) chooses the codons of a coding
+sequence, and [Saluki](Saluki.md) scores the half-life of a finished mRNA.
 
 ## Fine-tuning
 
-Nine of the ten foundation models can train a linear, MLP or XGBoost head on their frozen
-embeddings and your labels; see the [Fine Tuning guide](../finetuning.md). SpliceBERT has no
-fine-tuning parameters. RiboTIE fine-tunes its pretrained models on each sample's reads in every
-run. [RiboNN](RiboNN.md#fine-tuning-on-your-own-data) and
-[UTR-LM](UTRLM.md#fine-tuning-on-your-own-data) have their own fine-tuning modules, and the
-test profile runs both.
+RNA Zoo can train on your own data in these ways:
+
+- **A head on foundation model embeddings.** For nine of the ten foundation models, RNA Zoo
+  trains a linear, MLP or XGBoost head on the embeddings and your labels. The foundation model's
+  own weights are not changed. See [Fine-tuning](../finetuning.md). SpliceBERT has no
+  fine-tuning parameters.
+- **RiboNN and UTR-LM.** Each has its own fine-tuning, described on its page:
+  [RiboNN](RiboNN.md#fine-tuning-on-your-own-data) and
+  [UTR-LM](UTRLM.md#fine-tuning-on-your-own-data). The test profile runs both.
+- **RiboTIE.** It fine-tunes its pretrained models on each sample's reads in every run.
 
 ## Licenses
 

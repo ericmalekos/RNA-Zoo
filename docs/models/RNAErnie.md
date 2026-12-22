@@ -1,26 +1,42 @@
 # RNAErnie
 
-Extract RNA embeddings from RNAErnie, an RNA language model built on the ERNIE framework.
+Turn RNA sequences of up to 2,046 nt into embeddings with a language model trained on RNAcentral.
 
 - **Paper:** [Nature Machine Intelligence 2024](https://doi.org/10.1038/s42256-024-00836-4)
-- **Upstream:** https://github.com/CatIIIIIIII/RNAErnie; weights: Hugging Face [`LLM-EDA/RNAErnie`](https://huggingface.co/LLM-EDA/RNAErnie)
+- **Source:** https://github.com/CatIIIIIIII/RNAErnie; weights: Hugging Face [`LLM-EDA/RNAErnie`](https://huggingface.co/LLM-EDA/RNAErnie)
 - **License:** MIT for the original PaddlePaddle code, which the image does not include; Apache-2.0 for the `LLM-EDA/RNAErnie` weights that it loads.
 - **Device:** CPU or GPU (images `rnazoo-rnaernie-cpu` and `rnazoo-rnaernie`).
 
 ## What it does
 
-The image runs a PyTorch RNAErnie that the author trained from scratch after the paper: a
-12-layer encoder (width 768, 86.6 million parameters) trained on about 31 million RNAcentral
-sequences of up to 2,048 tokens, with slightly different tokenization (upstream README). The
-paper's model used about 23 million RNAcentral sequences and motif-aware masking. The wrapper
-returns one 768-d embedding per sequence (the mean over nucleotides) and optionally one per
-nucleotide.
+RNAErnie returns one [embedding](../embeddings.md) per sequence: a vector of 768 numbers, the
+mean of the model's output over the nucleotides. With `--rnaernie_per_token` it also writes one
+vector per nucleotide.
+
+RNAErnie reads the first 2,046 nt of a sequence. That is about twice what [RNA-FM](RNAFM.md)
+and [ERNIE-RNA](ERNIERNA.md) read, the two other models for non-coding RNA with a fixed limit.
+For longer sequences still, [RiNALMo](RiNALMo.md) has no length limit.
+
+The model is a 12-layer encoder, 768 wide, with 86.6 million parameters.
+
+!!! warning "These are not the weights evaluated in the paper"
+    The image runs a PyTorch RNAErnie that the author trained from scratch after the paper, on
+    about 31 million RNAcentral sequences of up to 2,048 tokens, with slightly different
+    tokenization, as the README of the authors' repository says. The paper's model, which was
+    built on the ERNIE framework, used about 23 million RNAcentral sequences and motif-aware
+    masking. The embeddings come from the later model.
 
 ## Input
 
-FASTA. Letters are uppercased, T becomes U, and letters other than A, C, G, U and N become
-`[UNK]`. Sequences over 2,046 nt are truncated with a warning (2,048 positions minus `[CLS]`
-and `[SEP]`); empty sequences are skipped.
+Give RNAErnie a FASTA file of RNA sequences. RNA Zoo uppercases every sequence and changes T to
+U. A sequence can be changed or skipped without stopping the run:
+
+- **A letter other than A, C, G, U or N becomes `[UNK]`**, the model's token for an unknown
+  letter. There is no warning.
+- **A sequence over 2,046 nt is cut to its first 2,046 nt** (the 5' end), with a warning that
+  names it. The model has 2,048 positions, and two of them hold `[CLS]` and `[SEP]`, the tokens
+  that it adds before and after the sequence.
+- **An empty sequence is skipped**, with a warning.
 
 Example (`tests/data/rnaernie_test.fa`, sequences shortened):
 
@@ -48,6 +64,18 @@ emb = np.load("rnaernie_out/sequence_embeddings.npy")       # shape (2, 768)
 names = open("rnaernie_out/labels.txt").read().splitlines()  # ['test_rna_1', 'test_rna_2']
 ```
 
+[Using embeddings](../embeddings.md) says how the rows match your sequences and what you can do
+with the files.
+
+## Run with Nextflow
+
+```bash
+nextflow run main.nf -profile docker,cpu --rnaernie_input tests/data/rnaernie_test.fa
+```
+
+This runs from a clone of the repository, on the test file. Put your own file in its place.
+Use `-profile docker,gpu` for the GPU image. Results go to `results/rnaernie/rnaernie_out/`.
+
 ## Run with Docker
 
 ```bash
@@ -61,14 +89,6 @@ docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e USER=$(whoami) \
 For the GPU image, use `rnazoo-rnaernie:latest` and add `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`.
 Add `--per-token` for per-nucleotide embeddings.
 
-## Run with Nextflow
-
-```bash
-nextflow run main.nf -profile docker,cpu --rnaernie_input /path/to/input.fa
-```
-
-Use `-profile docker,gpu` for the GPU image. Results go to `results/rnaernie/rnaernie_out/`.
-
 ## Parameters
 
 | Parameter | Default | Description |
@@ -78,14 +98,18 @@ Use `-profile docker,gpu` for the GPU image. Results go to `results/rnaernie/rna
 | `--rnaernie_max_len` | `2046` | Truncate longer sequences to this many nt (2,046 at most) |
 | `--rnaernie_batch_size` | `8` | Sequences per forward pass; lower it if GPU memory runs out |
 
+A higher `--rnaernie_max_len` stops the run with a `RuntimeError` when a longer sequence comes.
+
 ## Fine-tuning
 
-Train a linear, MLP or XGBoost head on frozen RNAErnie embeddings, as the [Fine Tuning
-guide](../finetuning.md) describes. Its [common parameters](../finetuning.md#common-parameters)
-take the prefix `rnaernie`: `--rnaernie_finetune_input` and `--rnaernie_finetune_label` are
-required, and `--rnaernie_finetune_embeddings` reuses saved embeddings.
+Train a linear, MLP or XGBoost head on RNAErnie embeddings and your own labels, as
+[Fine-tuning](../finetuning.md) describes. Its
+[common parameters](../finetuning.md#common-parameters) take the prefix `rnaernie`:
+`--rnaernie_finetune_input` and `--rnaernie_finetune_label` are required, and
+`--rnaernie_finetune_embeddings` reuses saved embeddings.
 
 ## Limitations
 
-- The embeddings come from the later PyTorch model, not the weights evaluated in the paper.
-- The paper's type-guided fine-tuning is not implemented.
+- RNA Zoo does not run the paper's type-guided fine-tuning.
+- A warning at load that the pooler weights are newly initialized is expected. RNA Zoo's script
+  does not use the pooler.
