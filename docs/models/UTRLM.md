@@ -201,7 +201,9 @@ present in it and unused, are the output layers of the two pretraining objective
     weights, the batch order and dropout, follows `--utrlm_finetune_seed`, 1337 by default as in
     the authors' scripts. A run with the same seed, input, CPU model and number of CPU threads
     repeats exactly. Another thread count or CPU model changes the rounding of the arithmetic,
-    and with it the results slightly, by about 2e-6 in the predictions on the test data.
+    and with it the results slightly, by about 2e-6 in the predictions on the test data. Two
+    GPU runs also repeat exactly, but a GPU run and a CPU run train different models: on the
+    test data their predictions differed by up to 1.25.
 
     Three things differ from the authors' fine-tuning scripts, each for a reason:
 
